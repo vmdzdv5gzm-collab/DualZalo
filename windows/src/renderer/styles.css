@@ -356,11 +356,6 @@ html, body {
   display: block;
 }
 
-.page.web-page.active {
-  display: flex;
-  overflow: hidden;
-}
-
 .page-container {
   max-width: 1120px;
   margin: 0 auto;
@@ -706,88 +701,6 @@ html, body {
   border: 0;
   border-top: 1px solid var(--border-line);
   margin: 4px 6px;
-}
-
-/* Split View */
-.split-container {
-  display: flex;
-  width: 100%;
-  height: 100%;
-}
-
-.web-pane {
-  flex: 1;
-  min-width: 260px;
-  display: flex;
-  flex-direction: column;
-}
-
-.split-resizer {
-  width: 5px;
-  cursor: col-resize;
-  background: var(--border-line);
-}
-
-.web-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  background: var(--bg-card);
-  border-bottom: 1px solid var(--border-line);
-}
-
-.web-select {
-  border: 1px solid var(--border-line);
-  background: var(--bg-subtle);
-  color: var(--text-primary);
-  border-radius: 8px;
-  padding: 4px 8px;
-  font-size: 12px;
-  max-width: 160px;
-}
-
-.url-pill {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: var(--bg-subtle);
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 12px;
-  min-width: 0;
-}
-
-.url-host {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.icon-btn {
-  border: 0;
-  background: transparent;
-  color: var(--text-primary);
-  cursor: pointer;
-  border-radius: 6px;
-  padding: 3px 6px;
-  font-size: 14px;
-}
-
-.icon-btn:hover {
-  background: var(--bg-subtle);
-}
-
-.icon-btn.danger {
-  color: var(--danger);
-}
-
-.zalo-webview {
-  flex: 1;
-  width: 100%;
-  height: 100%;
 }
 
 /* Storage */

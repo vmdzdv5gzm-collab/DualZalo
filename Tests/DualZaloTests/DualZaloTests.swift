@@ -195,20 +195,6 @@ struct DualZaloTests {
 
 @Suite("Workspace navigation")
 struct WorkspaceNavigationTests {
-    @Test("Switching web profiles swaps the panes and reconciles removed profiles")
-    func webPaneSelection() {
-        let a = UUID(), b = UUID(), c = UUID()
-        var selection = WebPaneSelection().resolved(in: [a, b, c])
-        #expect(selection == WebPaneSelection(left: a, right: b))
-        selection.select(b, on: .left)
-        #expect(selection == WebPaneSelection(left: b, right: a))
-        selection.select(c, on: .right)
-        #expect(selection == WebPaneSelection(left: b, right: c))
-        #expect(selection.resolved(in: [a, c]) == WebPaneSelection(left: a, right: c))
-        #expect(selection.resolved(in: [b]) == WebPaneSelection(left: b, right: nil))
-        #expect(selection.resolved(in: []) == WebPaneSelection())
-    }
-
     @MainActor
     @Test("Quick-launch labels match their targets and a saved empty workspace stays empty")
     func quickLaunchStates() throws {

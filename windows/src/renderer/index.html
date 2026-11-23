@@ -21,7 +21,6 @@
       <div class="sidebar-section">
         <div class="section-label">Workspace</div>
         <button class="nav-item active" data-page="desktop">Desktop</button>
-        <button class="nav-item" data-page="web">Split View</button>
         <button class="nav-item" data-page="storage">Storage</button>
       </div>
 
@@ -65,7 +64,7 @@
         <div class="page-container">
           <div class="hero-card">
             <div class="hero-copy">
-              <h2>Two Zalo accounts.<br />One PC.</h2>
+              <h2>Every Zalo account.<br />Zero conflicts.</h2>
               <p id="hero-meta">2 profiles · 0 running</p>
               <div class="hero-actions" id="hero-actions">
                 <button id="btn-hero-launchboth" class="pill-btn pill-white">Launch both</button>
@@ -87,10 +86,9 @@
           </div>
 
           <div id="missing-zalo-banner" class="glass-card warning-banner hidden">
-            <span>Zalo PC was not detected automatically. Locate <code>Zalo.exe</code> or switch to Split View.</span>
+            <span>Zalo PC was not detected automatically. Install Zalo PC or locate <code>Zalo.exe</code>.</span>
             <div class="warning-actions">
-              <button id="btn-locate-zalo" class="pill-btn pill-subtle">Locate Zalo.exe</button>
-              <button id="btn-switch-web" class="pill-btn pill-accent">Use Split View</button>
+              <button id="btn-locate-zalo" class="pill-btn pill-accent">Locate Zalo.exe</button>
             </div>
           </div>
 
@@ -100,46 +98,6 @@
           </div>
 
           <div id="profiles-grid" class="profiles-grid"></div>
-        </div>
-      </section>
-
-      <section id="page-web" class="page web-page">
-        <div class="split-container" id="split-container">
-          <div class="web-pane" id="pane-left">
-            <div class="web-toolbar">
-              <div class="web-badge" id="web-badge-left"></div>
-              <select id="web-select-left" class="web-select" aria-label="Left profile"></select>
-              <button class="icon-btn" id="web-back-left" title="Back">‹</button>
-              <button class="icon-btn" id="web-fwd-left" title="Forward">›</button>
-              <div class="url-pill">
-                <span class="lock-glyph">🔒</span>
-                <span id="web-url-left" class="url-host">chat.zalo.me</span>
-                <button class="icon-btn small" id="web-reload-left" title="Reload">↻</button>
-              </div>
-              <button class="icon-btn" id="web-home-left" title="Home">⌂</button>
-              <button class="icon-btn danger" id="web-clear-left" title="Clear Web Session">⌫</button>
-            </div>
-            <webview id="webview-left" class="zalo-webview" src="https://chat.zalo.me" allowpopups></webview>
-          </div>
-
-          <div class="split-resizer" id="split-resizer" title="Drag to resize"></div>
-
-          <div class="web-pane" id="pane-right">
-            <div class="web-toolbar">
-              <div class="web-badge" id="web-badge-right"></div>
-              <select id="web-select-right" class="web-select" aria-label="Right profile"></select>
-              <button class="icon-btn" id="web-back-right" title="Back">‹</button>
-              <button class="icon-btn" id="web-fwd-right" title="Forward">›</button>
-              <div class="url-pill">
-                <span class="lock-glyph">🔒</span>
-                <span id="web-url-right" class="url-host">chat.zalo.me</span>
-                <button class="icon-btn small" id="web-reload-right" title="Reload">↻</button>
-              </div>
-              <button class="icon-btn" id="web-home-right" title="Home">⌂</button>
-              <button class="icon-btn danger" id="web-clear-right" title="Clear Web Session">⌫</button>
-            </div>
-            <webview id="webview-right" class="zalo-webview" src="https://chat.zalo.me" allowpopups></webview>
-          </div>
         </div>
       </section>
 

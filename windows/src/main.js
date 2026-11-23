@@ -7,22 +7,10 @@ const {
   dialog,
   ipcMain,
   nativeImage,
-  session,
   shell
 } = require('electron');
 const { ProfileStore, COLOR_PRESETS, ICON_PRESETS } = require('./profiles');
 const { ZaloWindowsLauncher } = require('./launcher');
-
-const ALLOWED_WEB_SUFFIXES = ['zalo.me', 'zaloapp.com', 'zadn.vn', 'zdn.vn', 'zing.vn'];
-
-function isAllowedZaloHost(rawUrl) {
-  try {
-    const host = new URL(rawUrl).hostname.toLowerCase();
-    return ALLOWED_WEB_SUFFIXES.some((s) => host === s || host.endsWith('.' + s));
-  } catch {
-    return false;
-  }
-}
 
 let mainWindow = null;
 let tray = null;
@@ -211,8 +199,7 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      nodeIntegration: false,
-      webviewTag: true
+      nodeIntegration: false
     }
   });
 
@@ -298,34 +285,6 @@ function rebuildTrayMenu(state) {
   });
 
   tray.setContextMenu(Menu.buildFromTemplate(items));
-}
-
-function configureWebviewPermissions() {
-  app.on('web-contents-created', (_event, contents) => {
-    if (contents.getType() !== 'webview') return;
-
-    contents.setWindowOpenHandler(({ url }) => {
-      if (isAllowedZaloHost(url)) {
-        contents.loadURL(url);
-      } else {
-        shell.openExternal(url);
-      }
-      return { action: 'deny' };
-    });
-
-    const ses = contents.session;
-    if (ses && !ses.__dualzaloConfigured) {
-      ses.__dualzaloConfigured = true;
-      ses.setPermissionRequestHandler((_wc, permission, callback, details) => {
-        const origin = details?.requestingUrl || '';
-        if (isAllowedZaloHost(origin) && ['media', 'notifications', 'fullscreen', 'clipboard-sanitized-write'].includes(permission)) {
-          callback(true);
-          return;
-        }
-        callback(false);
-      });
-    }
-  });
 }
 
 function registerIpc() {
@@ -420,10 +379,6 @@ function registerIpc() {
       setBanner('success', `Using Zalo executable at ${res.filePaths[0]}`);
     }
   });
-  ipcMain.handle('dualzalo:clearWebSession', async (_e, id) => {
-    const ses = session.fromPartition(`persist:dualzalo-${id}`);
-    await ses.clearStorageData();
-  });
 }
 
 app.whenReady().then(() => {
@@ -434,7 +389,6 @@ app.whenReady().then(() => {
     customZaloPath: store.settings.customZaloPath
   });
 
-  configureWebviewPermissions();
   registerIpc();
   createWindow();
   createTray();

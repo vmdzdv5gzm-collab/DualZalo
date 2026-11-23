@@ -39,7 +39,7 @@ DualZalo for macOS (Universal: Apple Silicon + Intel)
 
 Requirements:
 - macOS 14.0 Sonoma or later
-- Official Zalo Desktop app installed at /Applications/Zalo.app (optional if using Split View web mode)
+- Official Zalo Desktop app installed at /Applications/Zalo.app
 EOF
 
 echo "==> Creating DMG: $DMG_PATH"

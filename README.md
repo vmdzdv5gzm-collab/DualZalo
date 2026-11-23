@@ -7,7 +7,6 @@ Run two or more completely independent **Zalo** accounts simultaneously on **mac
 ## Features
 
 - **Isolated Native Desktop Instances:** Launches multiple independent instances of official Zalo PC with separate profile home directories, user data directories, temporary/lock directories, and isolated credential storage.
-- **Built-in Dual Split-Screen Web Workspace:** Side-by-side resizable split view running two simultaneous `https://chat.zalo.me` sessions with isolated cookies, storage, and voice/video call permissions.
 - **1-Click Dock & Desktop Shortcuts:** Generate standalone macOS `.app` wrappers in `~/Applications` or Windows `.lnk` shortcuts on the Desktop per profile.
 - **Real-Time Process Monitor & Graceful Stop:** Live running status + PID tracking, window focus switching, and graceful shutdown (never force-killing SQLite databases as the primary stop method).
 - **Storage & Cache Inspector:** Per-profile disk usage breakdown (excluding user `Downloads`, `Desktop`, and `Documents` folders) with non-destructive cache clearing.
@@ -30,7 +29,7 @@ Download the latest release from the **[GitHub Releases](../../releases)** page.
      ```bash
      xattr -cr /Applications/DualZalo.app
      ```
-4. Install official [Zalo Desktop](https://zalo.me/pc) in `/Applications/Zalo.app` for Native Desktop mode (optional if you only use Split View web mode).
+4. Install official [Zalo Desktop](https://zalo.me/pc) in `/Applications/Zalo.app`.
 
 ### Windows (Windows 10 / 11 — 64-bit)
 

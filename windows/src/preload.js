@@ -21,6 +21,5 @@ contextBridge.exposeInMainWorld('dualzalo', {
   showPath: (targetPath) => ipcRenderer.invoke('dualzalo:showPath', targetPath),
   clearCaches: (id) => ipcRenderer.invoke('dualzalo:clearCaches', id),
   refreshStorage: () => ipcRenderer.invoke('dualzalo:refreshStorage'),
-  pickZaloPath: () => ipcRenderer.invoke('dualzalo:pickZaloPath'),
-  clearWebSession: (id) => ipcRenderer.invoke('dualzalo:clearWebSession', id)
+  pickZaloPath: () => ipcRenderer.invoke('dualzalo:pickZaloPath')
 });

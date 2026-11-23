@@ -1,7 +1,7 @@
 {
   "name": "dualzalo-windows",
   "version": "1.0.0",
-  "description": "Run two or more isolated Zalo accounts simultaneously on Windows — Native Desktop Isolator & Dual Web Split View",
+  "description": "Run multiple isolated Zalo accounts simultaneously on Windows",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",

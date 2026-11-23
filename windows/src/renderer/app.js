@@ -13,7 +13,6 @@ let appState = null;
 let currentPage = 'desktop';
 let openMenuId = null;
 let modalState = { mode: 'create', id: null, colorHex: '#6366F1', iconName: 'person' };
-let webSelection = { left: null, right: null };
 let toastTimer = null;
 
 function formatBytes(bytes) {
@@ -48,9 +47,8 @@ function switchPage(page) {
   document.querySelectorAll('.page').forEach((sec) => {
     sec.classList.toggle('active', sec.id === `page-${page}`);
   });
-  const titles = { desktop: 'Desktop', web: 'Split View', storage: 'Storage' };
+  const titles = { desktop: 'Desktop', storage: 'Storage' };
   document.getElementById('page-title').textContent = titles[page] || 'Desktop';
-  if (page === 'web') renderWebPanes();
 }
 
 function renderSidebar() {
@@ -244,45 +242,6 @@ function renderStorage() {
   }
 }
 
-function resolveWebSelection() {
-  const ids = appState.profiles.map((p) => p.id);
-  const left = ids.includes(webSelection.left) ? webSelection.left : ids[0] || null;
-  const right = (ids.includes(webSelection.right) && webSelection.right !== left)
-    ? webSelection.right
-    : ids.find((id) => id !== left) || left;
-  webSelection = { left, right };
-}
-
-function renderWebPanes() {
-  if (!appState || appState.profiles.length === 0) return;
-  resolveWebSelection();
-
-  for (const side of ['left', 'right']) {
-    const profileId = webSelection[side];
-    const profile = appState.profiles.find((p) => p.id === profileId) || appState.profiles[0];
-    const select = document.getElementById(`web-select-${side}`);
-    select.innerHTML = '';
-    for (const p of appState.profiles) {
-      const opt = document.createElement('option');
-      opt.value = p.id;
-      opt.textContent = p.name;
-      opt.selected = p.id === profile.id;
-      select.appendChild(opt);
-    }
-    const badge = document.getElementById(`web-badge-${side}`);
-    badge.className = 'profile-badge small';
-    badge.textContent = glyph(profile.iconName);
-    badge.style.background = profile.colorHex;
-
-    const webview = document.getElementById(`webview-${side}`);
-    const targetPartition = `persist:dualzalo-${profile.id}`;
-    if (webview.getAttribute('partition') !== targetPartition) {
-      webview.setAttribute('partition', targetPartition);
-      webview.src = 'https://chat.zalo.me';
-    }
-  }
-}
-
 function renderBanner() {
   const toast = document.getElementById('toast');
   const banner = appState.banner;
@@ -309,7 +268,6 @@ function renderAll() {
   renderProfilesGrid();
   renderStorage();
   renderBanner();
-  if (currentPage === 'web') renderWebPanes();
 }
 
 function openModal(mode, profile = null) {
@@ -376,7 +334,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('btn-refresh-storage').onclick = () => window.dualzalo.refreshStorage();
   document.getElementById('btn-pick-zalo').onclick = () => window.dualzalo.pickZaloPath();
   document.getElementById('btn-locate-zalo').onclick = () => window.dualzalo.pickZaloPath();
-  document.getElementById('btn-switch-web').onclick = () => switchPage('web');
   document.getElementById('toast-close').onclick = () => window.dualzalo.dismissBanner();
 
   document.getElementById('input-profile-name').oninput = renderModalPreview;
@@ -390,48 +347,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       await window.dualzalo.updateProfile({ id: modalState.id, name, colorHex: modalState.colorHex, iconName: modalState.iconName });
     }
     document.getElementById('modal-backdrop').classList.add('hidden');
-  };
-
-  for (const side of ['left', 'right']) {
-    const other = side === 'left' ? 'right' : 'left';
-    document.getElementById(`web-select-${side}`).onchange = (e) => {
-      const nextId = e.target.value;
-      if (nextId === webSelection[other]) webSelection[other] = webSelection[side];
-      webSelection[side] = nextId;
-      renderWebPanes();
-    };
-    const wv = document.getElementById(`webview-${side}`);
-    wv.addEventListener('did-navigate', (e) => {
-      try { document.getElementById(`web-url-${side}`).textContent = new URL(e.url).host; } catch {}
-    });
-    document.getElementById(`web-back-${side}`).onclick = () => wv.canGoBack() && wv.goBack();
-    document.getElementById(`web-fwd-${side}`).onclick = () => wv.canGoForward() && wv.goForward();
-    document.getElementById(`web-reload-${side}`).onclick = () => wv.reload();
-    document.getElementById(`web-home-${side}`).onclick = () => wv.loadURL('https://chat.zalo.me');
-    document.getElementById(`web-clear-${side}`).onclick = async () => {
-      const id = webSelection[side];
-      if (id && confirm('Clear Zalo Web cookies and sign out of this pane?')) {
-        await window.dualzalo.clearWebSession(id);
-        wv.loadURL('https://chat.zalo.me');
-      }
-    };
-  }
-
-  const resizer = document.getElementById('split-resizer');
-  resizer.onmousedown = () => {
-    const onMove = (ev) => {
-      const container = document.getElementById('split-container');
-      const rect = container.getBoundingClientRect();
-      const pct = Math.min(75, Math.max(25, ((ev.clientX - rect.left) / rect.width) * 100));
-      document.getElementById('pane-left').style.flex = `0 0 ${pct}%`;
-      document.getElementById('pane-right').style.flex = `1 1 0`;
-    };
-    const onUp = () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
   };
 
   window.dualzalo.onState((state) => {

@@ -16,11 +16,10 @@ final class DualZaloAppDelegate: NSObject, NSApplicationDelegate {
 struct DualZaloApp: App {
     @NSApplicationDelegateAdaptor(DualZaloAppDelegate.self) private var appDelegate
     @StateObject private var store = ProfileStore()
-    @StateObject private var webStore = DualWebSessionStore()
 
     var body: some Scene {
         Window("DualZalo", id: "dashboard") {
-            MainDashboardView(store: store, webStore: webStore)
+            MainDashboardView(store: store)
         }
         .defaultSize(width: 1060, height: 660)
         .windowToolbarStyle(.unified)

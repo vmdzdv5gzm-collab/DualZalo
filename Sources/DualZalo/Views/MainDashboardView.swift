@@ -4,13 +4,11 @@ import SwiftUI
 
 private enum WorkspacePage: String, CaseIterable, Hashable {
     case desktop = "Desktop"
-    case web = "Split View"
     case storage = "Storage"
 
     var symbol: String {
         switch self {
         case .desktop: "square.grid.2x2"
-        case .web: "rectangle.split.2x1"
         case .storage: "internaldrive"
         }
     }
@@ -18,10 +16,8 @@ private enum WorkspacePage: String, CaseIterable, Hashable {
 
 struct MainDashboardView: View {
     @ObservedObject var store: ProfileStore
-    @ObservedObject var webStore: DualWebSessionStore
     @State private var page: WorkspacePage? = .desktop
     @State private var editor: ProfileEditorMode?
-    @State private var webSelection = WebPaneSelection()
     @State private var columnVisibility = NavigationSplitViewVisibility.all
     @State private var highlightedProfile: UUID?
     @State private var errorShakeCount = 0
@@ -50,10 +46,6 @@ struct MainDashboardView: View {
             if store.statusBanner?.kind == .error {
                 errorShakeCount += 1
             }
-        }
-        .onChange(of: current) { _, newPage in
-            // Give the two web panes the full window, like Safari's split layout.
-            withAnimation { columnVisibility = newPage == .web ? .detailOnly : .all }
         }
         .sheet(item: $editor) { mode in
             ProfileEditorSheet(mode: mode) { name, color, symbol in
@@ -179,10 +171,6 @@ struct MainDashboardView: View {
         switch current {
         case .desktop:
             desktopPage
-        case .web:
-            DualWebSplitView(store: store, webStore: webStore, selection: $webSelection) {
-                editor = .create
-            }
         case .storage:
             ProfileStorageView(store: store)
         }
@@ -198,7 +186,9 @@ struct MainDashboardView: View {
                             Label("Install Zalo in Applications to launch desktop profiles.", systemImage: "exclamationmark.triangle.fill")
                                 .foregroundStyle(.orange)
                             Spacer()
-                            Button("Use Split View") { page = .web }
+                            Button("Download Zalo") {
+                                NSWorkspace.shared.open(URL(string: "https://zalo.me/pc")!)
+                            }
                         }
                         .font(.callout)
                         .padding(14)
@@ -257,7 +247,7 @@ struct MainDashboardView: View {
     private var hero: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Two Zalo accounts.\nOne Mac.")
+                Text("Every Zalo account.\nZero conflicts.")
                     .font(.system(size: 30, weight: .bold, design: .rounded))
                     .tracking(-0.6)
                     .fixedSize(horizontal: false, vertical: true)
