@@ -1,0 +1,122 @@
+name: Release (macOS + Windows)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (without v prefix, e.g. 1.0.0)"
+        required: true
+        default: "1.0.0"
+
+jobs:
+  resolve-version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - id: ver
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            RAW="${{ github.event.inputs.version }}"
+          else
+            RAW="${GITHUB_REF_NAME}"
+          fi
+          CLEAN="${RAW#v}"
+          echo "version=$CLEAN" >> "$GITHUB_OUTPUT"
+          echo "tag=v$CLEAN" >> "$GITHUB_OUTPUT"
+
+  build-macos:
+    name: Build macOS Universal (.dmg & .zip)
+    needs: resolve-version
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Swift tests
+        run: swift test
+      - name: Package Universal macOS release
+        run: |
+          chmod +x scripts/build_app.sh scripts/package_macos_release.sh
+          ./scripts/package_macos_release.sh "${{ needs.resolve-version.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dualzalo-macos
+          path: |
+            build/release/*.dmg
+            build/release/*.zip
+            build/release/SHA256SUMS-macOS.txt
+
+  build-windows:
+    name: Build Windows x64 (.exe Setup & Portable)
+    needs: resolve-version
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install
+      - name: Run unit tests
+        run: npm test
+      - name: Sync version & build Windows installers
+        shell: pwsh
+        run: |
+          npm version "${{ needs.resolve-version.outputs.version }}" --no-git-tag-version --allow-same-version
+          npm run dist:win
+          $files = Get-ChildItem dist\*.exe
+          $hashes = foreach ($f in $files) {
+            $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($f.Name)"
+          }
+          $hashes | Out-File -Encoding utf8 dist\SHA256SUMS-Windows.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dualzalo-windows
+          path: |
+            windows/dist/*.exe
+            windows/dist/SHA256SUMS-Windows.txt
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [resolve-version, build-macos, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+      - name: Combine SHA256 checksums
+        run: |
+          cd release-artifacts
+          cat SHA256SUMS-macOS.txt SHA256SUMS-Windows.txt > SHA256SUMS.txt
+          rm -f SHA256SUMS-macOS.txt SHA256SUMS-Windows.txt
+          ls -lh
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.resolve-version.outputs.tag }}
+          name: DualZalo ${{ needs.resolve-version.outputs.tag }}
+          draft: false
+          prerelease: false
+          files: release-artifacts/*
+          body: |
+            ## DualZalo ${{ needs.resolve-version.outputs.tag }}
+
+            Run multiple isolated Zalo accounts simultaneously on **macOS** and **Windows**.
+
+            ### Downloads
+            - **macOS (Universal — Apple Silicon & Intel, macOS 14+):** `DualZalo-${{ needs.resolve-version.outputs.version }}-macOS-Universal.dmg` (or `.zip`)
+            - **Windows (64-bit, Windows 10/11):** `DualZalo-Setup-${{ needs.resolve-version.outputs.version }}-Windows-x64.exe` (Installer) or `DualZalo-Portable-${{ needs.resolve-version.outputs.version }}-Windows-x64.exe` (Portable)
+
+            ### First-Launch Notes (Free Unsigned Builds)
+            - **macOS:** Right-click `DualZalo.app` → **Open** → **Open** (or run `xattr -cr /Applications/DualZalo.app` in Terminal).
+            - **Windows:** On SmartScreen prompt, click **More info** → **Run anyway**.

@@ -1,0 +1,57 @@
+{
+  "name": "dualzalo-windows",
+  "version": "1.0.0",
+  "description": "Run two or more isolated Zalo accounts simultaneously on Windows — Native Desktop Isolator & Dual Web Split View",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist:win": "electron-builder --win nsis portable"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.dualzalo.app",
+    "productName": "DualZalo",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "signAndEditExecutable": true
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "DualZalo-Setup-${version}-Windows-x64.${ext}"
+    },
+    "portable": {
+      "artifactName": "DualZalo-Portable-${version}-Windows-x64.${ext}"
+    }
+  }
+}

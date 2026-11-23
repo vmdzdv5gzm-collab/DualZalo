@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:" />
+  <title>DualZalo</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-badge">💬</div>
+        <div>
+          <div class="brand-title">DualZalo</div>
+          <div class="brand-sub" id="sidebar-subtitle">0 running</div>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="section-label">Workspace</div>
+        <button class="nav-item active" data-page="desktop">Desktop</button>
+        <button class="nav-item" data-page="web">Split View</button>
+        <button class="nav-item" data-page="storage">Storage</button>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="section-label">Profiles</div>
+        <div id="sidebar-profiles" class="sidebar-profiles"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="zalo-status-row">
+          <span class="status-dot" id="zalo-status-dot"></span>
+          <div>
+            <div class="zalo-status-title">Zalo PC</div>
+            <div class="zalo-status-sub" id="zalo-status-text">Checking…</div>
+          </div>
+          <button class="link-btn" id="btn-pick-zalo" title="Select Zalo.exe">Locate…</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-title-group">
+          <h1 id="page-title">Desktop</h1>
+          <span id="page-subtitle" class="topbar-sub">2 profiles · 0 running</span>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-top-stopall" class="pill-btn pill-danger hidden">Stop All</button>
+          <button id="btn-top-launchboth" class="pill-btn pill-accent hidden">Launch both</button>
+          <button id="btn-new-profile" class="pill-btn pill-subtle">+ New Profile</button>
+        </div>
+      </header>
+
+      <div id="toast" class="toast hidden" role="status">
+        <span id="toast-text"></span>
+        <button id="toast-reveal" class="toast-link hidden">Show in Folder</button>
+        <button id="toast-close" class="toast-close" aria-label="Dismiss">✕</button>
+      </div>
+
+      <section id="page-desktop" class="page active">
+        <div class="page-container">
+          <div class="hero-card">
+            <div class="hero-copy">
+              <h2>Two Zalo accounts.<br />One PC.</h2>
+              <p id="hero-meta">2 profiles · 0 running</p>
+              <div class="hero-actions" id="hero-actions">
+                <button id="btn-hero-launchboth" class="pill-btn pill-white">Launch both</button>
+                <button id="btn-hero-stopall" class="pill-btn pill-glass hidden">Stop All</button>
+              </div>
+            </div>
+            <div class="hero-art" aria-hidden="true">
+              <div class="art-window art-back">
+                <div class="art-dots"><span></span><span></span><span></span></div>
+                <div class="art-row"><div class="art-avatar green"></div><div class="art-lines"><b></b><i></i></div></div>
+                <div class="art-bubble green"></div>
+              </div>
+              <div class="art-window art-front">
+                <div class="art-dots"><span></span><span></span><span></span></div>
+                <div class="art-row"><div class="art-avatar blue"></div><div class="art-lines"><b></b><i></i></div></div>
+                <div class="art-bubble blue"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="missing-zalo-banner" class="glass-card warning-banner hidden">
+            <span>Zalo PC was not detected automatically. Locate <code>Zalo.exe</code> or switch to Split View.</span>
+            <div class="warning-actions">
+              <button id="btn-locate-zalo" class="pill-btn pill-subtle">Locate Zalo.exe</button>
+              <button id="btn-switch-web" class="pill-btn pill-accent">Use Split View</button>
+            </div>
+          </div>
+
+          <div class="section-header">
+            <h3>Your Profiles</h3>
+            <button id="btn-inline-new" class="pill-btn pill-soft">+ New Profile</button>
+          </div>
+
+          <div id="profiles-grid" class="profiles-grid"></div>
+        </div>
+      </section>
+
+      <section id="page-web" class="page web-page">
+        <div class="split-container" id="split-container">
+          <div class="web-pane" id="pane-left">
+            <div class="web-toolbar">
+              <div class="web-badge" id="web-badge-left"></div>
+              <select id="web-select-left" class="web-select" aria-label="Left profile"></select>
+              <button class="icon-btn" id="web-back-left" title="Back">‹</button>
+              <button class="icon-btn" id="web-fwd-left" title="Forward">›</button>
+              <div class="url-pill">
+                <span class="lock-glyph">🔒</span>
+                <span id="web-url-left" class="url-host">chat.zalo.me</span>
+                <button class="icon-btn small" id="web-reload-left" title="Reload">↻</button>
+              </div>
+              <button class="icon-btn" id="web-home-left" title="Home">⌂</button>
+              <button class="icon-btn danger" id="web-clear-left" title="Clear Web Session">⌫</button>
+            </div>
+            <webview id="webview-left" class="zalo-webview" src="https://chat.zalo.me" allowpopups></webview>
+          </div>
+
+          <div class="split-resizer" id="split-resizer" title="Drag to resize"></div>
+
+          <div class="web-pane" id="pane-right">
+            <div class="web-toolbar">
+              <div class="web-badge" id="web-badge-right"></div>
+              <select id="web-select-right" class="web-select" aria-label="Right profile"></select>
+              <button class="icon-btn" id="web-back-right" title="Back">‹</button>
+              <button class="icon-btn" id="web-fwd-right" title="Forward">›</button>
+              <div class="url-pill">
+                <span class="lock-glyph">🔒</span>
+                <span id="web-url-right" class="url-host">chat.zalo.me</span>
+                <button class="icon-btn small" id="web-reload-right" title="Reload">↻</button>
+              </div>
+              <button class="icon-btn" id="web-home-right" title="Home">⌂</button>
+              <button class="icon-btn danger" id="web-clear-right" title="Clear Web Session">⌫</button>
+            </div>
+            <webview id="webview-right" class="zalo-webview" src="https://chat.zalo.me" allowpopups></webview>
+          </div>
+        </div>
+      </section>
+
+      <section id="page-storage" class="page">
+        <div class="page-container">
+          <div class="glass-card storage-overview">
+            <div class="storage-overview-header">
+              <div>
+                <h3>Profile Storage</h3>
+                <p id="storage-total" class="muted-text">Calculating…</p>
+              </div>
+              <button id="btn-refresh-storage" class="pill-btn pill-subtle">↻ Refresh</button>
+            </div>
+            <div id="storage-bar" class="storage-bar"></div>
+            <div id="storage-legend" class="storage-legend"></div>
+            <p class="storage-footnote">Shared Downloads, Desktop, and Documents folders are excluded.</p>
+          </div>
+
+          <div id="storage-list" class="glass-card storage-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card glass-card">
+      <div class="modal-preview">
+        <div class="profile-badge large" id="modal-preview-badge"></div>
+        <div>
+          <div class="modal-title" id="modal-title">New Profile</div>
+          <div class="muted-text">Isolated Zalo sandbox profile</div>
+        </div>
+      </div>
+
+      <label class="field-label" for="input-profile-name">Profile Name</label>
+      <input id="input-profile-name" class="text-input" type="text" placeholder="e.g. Personal or Work" />
+
+      <div class="field-label">Color</div>
+      <div id="modal-colors" class="swatch-row"></div>
+
+      <div class="field-label">Icon</div>
+      <div id="modal-icons" class="icon-row"></div>
+
+      <div class="modal-footer">
+        <button id="btn-modal-cancel" class="pill-btn pill-subtle">Cancel</button>
+        <button id="btn-modal-save" class="pill-btn pill-accent">Create Profile</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+# Build & packaging outputs
+.build/
+/build/
+/dist/
+/release/
+test-results/
+*.dmg
+*.zip
+*.exe
+
+# Node / Electron
+node_modules/
+windows/node_modules/
+windows/dist/
+
+# macOS clutter
+.DS_Store
+
+# Local workspace items excluded from public DualZalo distribution
+iPhone/
+scripts/pair_iphone.sh
+campus-laptop-compare/
+generated_images/
+GEHIHI.md
