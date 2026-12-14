@@ -8,6 +8,11 @@ struct ZaloProfile: Identifiable, Codable, Hashable, Sendable {
     var iconName: String
     var autoLaunch: Bool
     var lastLaunched: Date?
+    var isSelected: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, colorHex, iconName, autoLaunch, lastLaunched, isSelected
+    }
 
     init(
         id: UUID = UUID(),
@@ -15,7 +20,8 @@ struct ZaloProfile: Identifiable, Codable, Hashable, Sendable {
         colorHex: String = "#0068FF",
         iconName: String = "person.fill",
         autoLaunch: Bool = false,
-        lastLaunched: Date? = nil
+        lastLaunched: Date? = nil,
+        isSelected: Bool = true
     ) {
         self.id = id
         self.name = name
@@ -23,6 +29,18 @@ struct ZaloProfile: Identifiable, Codable, Hashable, Sendable {
         self.iconName = iconName
         self.autoLaunch = autoLaunch
         self.lastLaunched = lastLaunched
+        self.isSelected = isSelected
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        colorHex = try container.decode(String.self, forKey: .colorHex)
+        iconName = try container.decode(String.self, forKey: .iconName)
+        autoLaunch = try container.decode(Bool.self, forKey: .autoLaunch)
+        lastLaunched = try container.decodeIfPresent(Date.self, forKey: .lastLaunched)
+        isSelected = try container.decodeIfPresent(Bool.self, forKey: .isSelected) ?? true
     }
 
     var badgeColor: Color {

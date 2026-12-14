@@ -140,6 +140,9 @@ struct DualZaloTests {
         #expect(scriptContents.contains("export HOME="))
         #expect(scriptContents.contains("export CFFIXED_USER_HOME="))
         #expect(scriptContents.contains("export TMPDIR="))
+        for subpath in ProfileSandbox.isolatedLibrarySubpaths {
+            #expect(scriptContents.contains(subpath))
+        }
 
         let plistData = try Data(contentsOf: infoPlistURL)
         let plist = try PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any]
@@ -196,30 +199,102 @@ struct DualZaloTests {
 @Suite("Workspace navigation")
 struct WorkspaceNavigationTests {
     @MainActor
-    @Test("Quick-launch labels match their targets and a saved empty workspace stays empty")
+    @Test("Quick-launch opens all selected accounts, supports selection toggles, and keeps empty workspaces empty")
     func quickLaunchStates() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
+
+        // Verify decoding legacy JSON without `isSelected` defaults to true
+        let legacyJSON = """
+        [
+          {
+            "id": "D0A10001-0000-4000-8000-000000000001",
+            "name": "Legacy One",
+            "colorHex": "#0068FF",
+            "iconName": "person.fill",
+            "autoLaunch": false
+          }
+        ]
+        """
+        let legacyDecoder = JSONDecoder()
+        let decodedLegacy = try legacyDecoder.decode([ZaloProfile].self, from: Data(legacyJSON.utf8))
+        #expect(decodedLegacy.first?.isSelected == true)
+
         let launcher = ZaloProcessLauncher(baseDirectory: directory, zaloExecutablePath: "/bin/sh")
         let store = ProfileStore(launcher: launcher, startBackgroundMonitor: false)
-        #expect(store.quickLaunchTitle == "Launch both")
-        store.profiles.append(ZaloProfile(name: "Shop"))
-        #expect(store.quickLaunchTitle == "Launch first two")
+        #expect(store.selectedCount == 2)
+        #expect(store.allSelected)
+        #expect(store.quickLaunchTitle == "Open all selected (2)")
+
+        store.addProfile(name: "Shop", colorHex: "#F59E0B", iconName: "cart.fill")
+        #expect(store.selectedCount == 3)
+        #expect(store.quickLaunchTitle == "Open all selected (3)")
+
+        store.toggleSelection(for: store.profiles[1])
+        #expect(store.selectedCount == 2)
+        #expect(!store.allSelected)
+        #expect(store.quickLaunchTitle == "Open all selected (2)")
+
+        store.toggleSelection(for: store.profiles[2])
+        #expect(store.selectedCount == 1)
+        #expect(store.quickLaunchTitle == "Open selected (1)")
+
+        store.setAllSelected(false)
+        #expect(store.selectedCount == 0)
+        #expect(store.shouldShowQuickLaunch)
+        #expect(!store.canQuickLaunch)
+        #expect(store.quickLaunchTitle == "Select accounts to open")
+
+        store.setAllSelected(true)
+        #expect(store.selectedCount == 3)
         store.runningPIDs = [store.profiles[0].id: getpid()]
         #expect(store.shouldShowQuickLaunch)
-        #expect(store.quickLaunchTitle == "Launch remaining")
-        store.runningPIDs = Dictionary(uniqueKeysWithValues: store.profiles.prefix(2).map { ($0.id, getpid()) })
+        #expect(store.quickLaunchTitle == "Open remaining (2)")
+
+        store.runningPIDs = [
+            store.profiles[0].id: getpid(),
+            store.profiles[1].id: getpid()
+        ]
+        #expect(store.quickLaunchTitle == "Open remaining (1)")
+
+        store.runningPIDs = Dictionary(uniqueKeysWithValues: store.profiles.map { ($0.id, getpid()) })
         #expect(!store.shouldShowQuickLaunch)
         #expect(!store.canQuickLaunch)
+
         store.runningPIDs = [:]
         store.stoppingProfileIDs.insert(store.profiles[0].id)
         #expect(!store.canQuickLaunch)
-        store.profiles = [store.profiles[2]]
-        #expect(store.quickLaunchTitle == "Launch profile")
+
+        let reloadedSelection = ProfileStore(launcher: launcher, startBackgroundMonitor: false)
+        reloadedSelection.toggleSelection(for: reloadedSelection.profiles[0])
+        let persistedCheck = ProfileStore(launcher: launcher, startBackgroundMonitor: false)
+        #expect(persistedCheck.profiles[0].isSelected == false)
+
         store.profiles = []
         store.saveProfiles()
         let reloaded = ProfileStore(launcher: launcher, startBackgroundMonitor: false)
         #expect(reloaded.profiles.isEmpty)
+        #expect(!reloaded.shouldShowQuickLaunch)
         #expect(!reloaded.canQuickLaunch)
+    }
+
+    @Test("Formats storage labels cleanly and persists profiles via ProfileRepository")
+    func repositoryRoundTripAndSharedFormatting() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let repo = ProfileRepository(baseDirectory: dir)
+        #expect(try repo.load() == nil)
+
+        let sample = [ZaloProfile(name: "Personal"), ZaloProfile(name: "Work")]
+        try repo.save(sample)
+        let loaded = try repo.load()
+        #expect(loaded?.map(\.name) == ["Personal", "Work"])
+
+        #expect(ByteSizeFormatter.format(nil) == "Calculating…")
+        #expect(ByteSizeFormatter.format(0) == "0 KB")
+        #expect(!ByteSizeFormatter.format(2048).isEmpty)
+        #expect(ProfileCopy.countLabel(for: 1) == "1 profile")
+        #expect(ProfileCopy.countLabel(for: 3) == "3 profiles")
     }
 }

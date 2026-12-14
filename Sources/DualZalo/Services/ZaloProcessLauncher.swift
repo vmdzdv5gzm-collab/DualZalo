@@ -2,14 +2,6 @@ import AppKit
 import Darwin
 import Foundation
 
-struct ProfileDirectories: Sendable, Equatable {
-    let profileRoot: URL
-    let isolatedHome: URL
-    let isolatedUserData: URL
-    let isolatedTmp: URL
-    let keychainPath: URL
-}
-
 struct LaunchConfiguration: Sendable, Equatable {
     let executableURL: URL
     let arguments: [String]
@@ -36,27 +28,30 @@ enum LauncherError: LocalizedError, Equatable {
 final class ZaloProcessLauncher: @unchecked Sendable {
     static let defaultZaloExecutablePath = "/Applications/Zalo.app/Contents/MacOS/Zalo"
 
-    let baseDirectory: URL
+    let sandbox: ProfileSandbox
     let zaloExecutableURL: URL
-    let realHomeDirectory: URL
     private let fileManager: FileManager
 
+    var baseDirectory: URL { sandbox.baseDirectory }
+    var realHomeDirectory: URL { sandbox.realHomeDirectory }
+
     init(
-        baseDirectory: URL = ZaloProcessLauncher.defaultBaseDirectory(),
+        baseDirectory: URL = ProfileSandbox.defaultBaseDirectory(),
         zaloExecutablePath: String = ZaloProcessLauncher.defaultZaloExecutablePath,
         realHomeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
         fileManager: FileManager = .default
     ) {
-        self.baseDirectory = baseDirectory
+        self.sandbox = ProfileSandbox(
+            baseDirectory: baseDirectory,
+            realHomeDirectory: realHomeDirectory,
+            fileManager: fileManager
+        )
         self.zaloExecutableURL = URL(fileURLWithPath: zaloExecutablePath)
-        self.realHomeDirectory = realHomeDirectory
         self.fileManager = fileManager
     }
 
     static func defaultBaseDirectory() -> URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
-        return appSupport.appendingPathComponent("DualZalo", isDirectory: true)
+        ProfileSandbox.defaultBaseDirectory()
     }
 
     func isZaloInstalled() -> Bool {
@@ -64,79 +59,24 @@ final class ZaloProcessLauncher: @unchecked Sendable {
     }
 
     func directories(for profile: ZaloProfile) -> ProfileDirectories {
-        let profileRoot = baseDirectory
-            .appendingPathComponent("Profiles", isDirectory: true)
-            .appendingPathComponent(profile.id.uuidString, isDirectory: true)
-        let isolatedHome = profileRoot.appendingPathComponent("Home", isDirectory: true)
-        let isolatedUserData = profileRoot.appendingPathComponent("UserData", isDirectory: true)
-        let isolatedTmp = profileRoot.appendingPathComponent("Tmp", isDirectory: true)
-        let keychainPath = isolatedHome
-            .appendingPathComponent("Library/Keychains", isDirectory: true)
-            .appendingPathComponent("\(profile.id.uuidString).keychain-db")
-
-        return ProfileDirectories(
-            profileRoot: profileRoot,
-            isolatedHome: isolatedHome,
-            isolatedUserData: isolatedUserData,
-            isolatedTmp: isolatedTmp,
-            keychainPath: keychainPath
-        )
+        sandbox.directories(for: profile)
     }
 
     @discardableResult
     func prepareDirectories(for profile: ZaloProfile, createKeychain: Bool = true) throws -> ProfileDirectories {
-        let dirs = directories(for: profile)
+        try sandbox.prepareDirectories(for: profile, createKeychain: createKeychain)
+    }
 
-        let requiredDirs: [URL] = [
-            dirs.profileRoot,
-            dirs.isolatedHome,
-            dirs.isolatedHome.appendingPathComponent("Library/Application Support", isDirectory: true),
-            dirs.isolatedHome.appendingPathComponent("Library/Caches", isDirectory: true),
-            dirs.isolatedHome.appendingPathComponent("Library/Preferences", isDirectory: true),
-            dirs.isolatedHome.appendingPathComponent("Library/Saved Application State", isDirectory: true),
-            dirs.isolatedHome.appendingPathComponent("Library/Keychains", isDirectory: true),
-            dirs.isolatedUserData,
-            dirs.isolatedTmp
-        ]
+    func calculateStorageSize(for profile: ZaloProfile) -> Int64 {
+        sandbox.calculateStorageSize(for: profile)
+    }
 
-        do {
-            for dir in requiredDirs {
-                try fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
-            }
-        } catch {
-            throw LauncherError.directoryCreationFailed(error.localizedDescription)
-        }
+    func clearCaches(for profile: ZaloProfile) throws {
+        try sandbox.clearCaches(for: profile)
+    }
 
-        // Symlink real ~/Downloads, ~/Desktop, and ~/Documents into isolatedHome
-        for folderName in ["Downloads", "Desktop", "Documents"] {
-            let source = realHomeDirectory.appendingPathComponent(folderName, isDirectory: true)
-            let destination = dirs.isolatedHome.appendingPathComponent(folderName, isDirectory: true)
-            ensureSymlinkIfNeeded(from: destination, to: source)
-        }
-
-        // Copy ~/.CFUserTextEncoding if present so macOS text encoding preferences match
-        let realEncoding = realHomeDirectory.appendingPathComponent(".CFUserTextEncoding")
-        let isolatedEncoding = dirs.isolatedHome.appendingPathComponent(".CFUserTextEncoding")
-        if fileManager.fileExists(atPath: realEncoding.path),
-           !fileManager.fileExists(atPath: isolatedEncoding.path) {
-            try? fileManager.copyItem(at: realEncoding, to: isolatedEncoding)
-        }
-
-        // Secondary safeguard: create an isolated Keychain database per profile
-        if createKeychain && !fileManager.fileExists(atPath: dirs.keychainPath.path) {
-            createIsolatedKeychain(at: dirs.keychainPath)
-        }
-
-        // Remove stale empty com.apple.security.plist left by prior runs without --use-mock-keychain
-        let securityPlist = dirs.isolatedHome.appendingPathComponent("Library/Preferences/com.apple.security.plist")
-        if fileManager.fileExists(atPath: securityPlist.path),
-           let data = try? Data(contentsOf: securityPlist),
-           let dict = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-           let defaults = dict["DefaultKeychain"] as? [Any], defaults.isEmpty {
-            try? fileManager.removeItem(at: securityPlist)
-        }
-
-        return dirs
+    func removeProfileData(for profile: ZaloProfile) throws {
+        try sandbox.removeProfileData(for: profile)
     }
 
     func launchConfiguration(
@@ -172,7 +112,7 @@ final class ZaloProcessLauncher: @unchecked Sendable {
             throw LauncherError.zaloNotInstalled(zaloExecutableURL.path)
         }
 
-        let dirs = try prepareDirectories(for: profile, createKeychain: true)
+        let dirs = try sandbox.prepareDirectories(for: profile, createKeychain: true)
         let config = launchConfiguration(for: profile, directories: dirs)
 
         let process = Process()
@@ -245,30 +185,18 @@ final class ZaloProcessLauncher: @unchecked Sendable {
     /// Discovers already-running isolated Zalo main processes (including those launched from Dock wrappers
     /// or surviving across DualZalo restarts) by matching `--user-data-dir=<profileUserData>`.
     func discoverRunningProfilePIDs(for profiles: [ZaloProfile]) -> [UUID: pid_t] {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/bin/ps")
-        proc.arguments = ["-axo", "pid=,command="]
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = FileHandle.nullDevice
-
-        do {
-            try proc.run()
-        } catch {
+        guard let result = try? ProcessRunner.run(
+            executablePath: "/bin/ps",
+            arguments: ["-axo", "pid=,command="],
+            captureStdout: true
+        ), result.succeeded else {
             return [:]
         }
 
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        proc.waitUntilExit()
-
-        guard let output = String(data: data, encoding: .utf8) else {
-            return [:]
-        }
-
-        var result: [UUID: pid_t] = [:]
+        var discovered: [UUID: pid_t] = [:]
         let executablePrefix = zaloExecutableURL.path
 
-        for line in output.split(separator: "\n") {
+        for line in result.stdout.split(separator: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             guard let spaceIndex = trimmed.firstIndex(where: { $0.isWhitespace }) else { continue }
             let pidString = String(trimmed[..<spaceIndex])
@@ -283,124 +211,16 @@ final class ZaloProcessLauncher: @unchecked Sendable {
             }
 
             for profile in profiles {
-                let dirs = directories(for: profile)
+                let dirs = sandbox.directories(for: profile)
                 let userDataFlag = "--user-data-dir=\(dirs.isolatedUserData.path)"
                 let zaloDataFlag = "--user-data-dir=\(dirs.isolatedHome.appendingPathComponent("Library/Application Support/ZaloData").path)"
                 if command.contains(userDataFlag) || command.contains(zaloDataFlag) {
-                    result[profile.id] = pid
+                    discovered[profile.id] = pid
                     break
                 }
             }
         }
 
-        return result
-    }
-
-    /// Computes actual disk usage of the isolated profile folder while strictly skipping symlinks
-    /// (so symlinked ~/Downloads, ~/Desktop, and ~/Documents are never counted).
-    func calculateStorageSize(for profile: ZaloProfile) -> Int64 {
-        let root = directories(for: profile).profileRoot
-        guard fileManager.fileExists(atPath: root.path) else { return 0 }
-
-        let keys: [URLResourceKey] = [
-            .isSymbolicLinkKey,
-            .isRegularFileKey,
-            .totalFileAllocatedSizeKey,
-            .fileSizeKey
-        ]
-
-        guard let enumerator = fileManager.enumerator(
-            at: root,
-            includingPropertiesForKeys: keys,
-            options: [],
-            errorHandler: nil
-        ) else {
-            return 0
-        }
-
-        var totalBytes: Int64 = 0
-        for case let fileURL as URL in enumerator {
-            guard let values = try? fileURL.resourceValues(forKeys: Set(keys)) else { continue }
-            if values.isSymbolicLink == true {
-                enumerator.skipDescendants()
-                continue
-            }
-            if values.isRegularFile == true {
-                if let allocated = values.totalFileAllocatedSize {
-                    totalBytes += Int64(allocated)
-                } else if let size = values.fileSize {
-                    totalBytes += Int64(size)
-                }
-            }
-        }
-        return totalBytes
-    }
-
-    func clearCaches(for profile: ZaloProfile) throws {
-        let dirs = directories(for: profile)
-        let isolatedZaloData = dirs.isolatedHome
-            .appendingPathComponent("Library/Application Support/ZaloData", isDirectory: true)
-        let cacheTargets: [URL] = [
-            dirs.isolatedHome.appendingPathComponent("Library/Caches", isDirectory: true),
-            dirs.isolatedUserData.appendingPathComponent("Cache", isDirectory: true),
-            dirs.isolatedUserData.appendingPathComponent("Code Cache", isDirectory: true),
-            dirs.isolatedUserData.appendingPathComponent("GPUCache", isDirectory: true),
-            isolatedZaloData.appendingPathComponent("Cache", isDirectory: true),
-            isolatedZaloData.appendingPathComponent("Code Cache", isDirectory: true),
-            isolatedZaloData.appendingPathComponent("GPUCache", isDirectory: true),
-            isolatedZaloData.appendingPathComponent("DawnCache", isDirectory: true),
-            dirs.isolatedTmp
-        ]
-
-        for target in cacheTargets {
-            guard fileManager.fileExists(atPath: target.path) else { continue }
-            let contents = (try? fileManager.contentsOfDirectory(at: target, includingPropertiesForKeys: nil)) ?? []
-            for item in contents {
-                try? fileManager.removeItem(at: item)
-            }
-        }
-    }
-
-    func removeProfileData(for profile: ZaloProfile) throws {
-        let root = directories(for: profile).profileRoot
-        if fileManager.fileExists(atPath: root.path) {
-            try fileManager.removeItem(at: root)
-        }
-    }
-
-    // MARK: - Private Helpers
-
-    private func ensureSymlinkIfNeeded(from destination: URL, to source: URL) {
-        var isDir: ObjCBool = false
-        guard fileManager.fileExists(atPath: source.path, isDirectory: &isDir), isDir.boolValue else {
-            return
-        }
-
-        // Check existing item at destination using attributesOfItem (works even for broken symlinks)
-        if let attrs = try? fileManager.attributesOfItem(atPath: destination.path) {
-            let fileType = attrs[.type] as? FileAttributeType
-            if fileType == .typeSymbolicLink {
-                if let currentTarget = try? fileManager.destinationOfSymbolicLink(atPath: destination.path),
-                   currentTarget == source.path {
-                    return
-                }
-                try? fileManager.removeItem(at: destination)
-            } else {
-                // Never overwrite an existing real directory/file
-                return
-            }
-        }
-
-        try? fileManager.createSymbolicLink(at: destination, withDestinationURL: source)
-    }
-
-    private func createIsolatedKeychain(at keychainURL: URL) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-        process.arguments = ["create-keychain", "-p", "", keychainURL.path]
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        try? process.run()
-        process.waitUntilExit()
+        return discovered
     }
 }

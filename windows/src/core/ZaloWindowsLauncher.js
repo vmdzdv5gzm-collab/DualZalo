@@ -3,7 +3,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { execFile, spawn } = require('node:child_process');
 const { promisify } = require('node:util');
-const { defaultBaseDir, sanitizeBundleName } = require('./profiles');
+const { defaultBaseDir, sanitizeBundleName } = require('./ProfileStore');
 
 const execFileAsync = promisify(execFile);
 
@@ -30,6 +30,15 @@ class ZaloWindowsLauncher {
     this.customZaloPath = filePath || null;
   }
 
+  runPowerShell(script) {
+    return this.execFileImpl('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      script
+    ]);
+  }
+
   candidateZaloPaths() {
     const localAppData = this.env.LOCALAPPDATA || path.join(this.realHomeDir, 'AppData', 'Local');
     const programFiles = this.env.ProgramFiles || 'C:\\Program Files';
@@ -48,12 +57,7 @@ class ZaloWindowsLauncher {
     if (this.customZaloPath && fs.existsSync(this.customZaloPath)) {
       return this.customZaloPath;
     }
-    for (const candidate of this.candidateZaloPaths()) {
-      if (fs.existsSync(candidate)) {
-        return candidate;
-      }
-    }
-    return null;
+    return this.candidateZaloPaths().find((candidate) => fs.existsSync(candidate)) || null;
   }
 
   isZaloInstalled() {
@@ -63,18 +67,13 @@ class ZaloWindowsLauncher {
   directories(profile) {
     const profileRoot = path.join(this.baseDir, 'Profiles', profile.id);
     const home = path.join(profileRoot, 'Home');
-    const appDataRoaming = path.join(home, 'AppData', 'Roaming');
-    const appDataLocal = path.join(home, 'AppData', 'Local');
-    const userData = path.join(profileRoot, 'UserData');
-    const tmp = path.join(profileRoot, 'Tmp');
-
     return {
       profileRoot,
       home,
-      appDataRoaming,
-      appDataLocal,
-      userData,
-      tmp
+      appDataRoaming: path.join(home, 'AppData', 'Roaming'),
+      appDataLocal: path.join(home, 'AppData', 'Local'),
+      userData: path.join(profileRoot, 'UserData'),
+      tmp: path.join(profileRoot, 'Tmp')
     };
   }
 
@@ -167,12 +166,7 @@ class ZaloWindowsLauncher {
     const script =
       "Get-CimInstance Win32_Process -Filter \"Name='Zalo.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
     try {
-      const { stdout } = await this.execFileImpl('powershell.exe', [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        script
-      ]);
+      const { stdout } = await this.runPowerShell(script);
       const trimmed = (stdout || '').trim();
       if (!trimmed) return new Map();
 
@@ -186,8 +180,7 @@ class ZaloWindowsLauncher {
         if (!pid || !cmd) continue;
 
         for (const profile of profiles) {
-          const dirs = this.directories(profile);
-          const flag = `--user-data-dir=${dirs.userData}`;
+          const flag = `--user-data-dir=${this.directories(profile).userData}`;
           if (cmd.toLowerCase().includes(flag.toLowerCase())) {
             result.set(profile.id, pid);
             break;
@@ -205,12 +198,9 @@ class ZaloWindowsLauncher {
 
     if (this.platform === 'win32') {
       try {
-        await this.execFileImpl('powershell.exe', [
-          '-NoProfile',
-          '-NonInteractive',
-          '-Command',
+        await this.runPowerShell(
           `$p = Get-Process -Id ${Number(pid)} -ErrorAction SilentlyContinue; if ($p) { $null = $p.CloseMainWindow() }`
-        ]);
+        );
       } catch {
         // Ignore and fall back to polling
       }
@@ -249,7 +239,7 @@ class ZaloWindowsLauncher {
       }
     `;
     try {
-      await this.execFileImpl('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps]);
+      await this.runPowerShell(ps);
       return true;
     } catch {
       return false;
@@ -304,7 +294,7 @@ class ZaloWindowsLauncher {
         $sc.Description = 'Launch ${psEsc(profile.name)} in an isolated DualZalo sandbox'
         $sc.Save()
       `;
-      await this.execFileImpl('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps]);
+      await this.runPowerShell(ps);
     }
     return lnkPath;
   }

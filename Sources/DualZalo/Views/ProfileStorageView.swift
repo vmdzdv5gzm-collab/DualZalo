@@ -15,11 +15,7 @@ struct ProfileStorageView: View {
         if store.profiles.contains(where: { store.profileSizes[$0.id] == nil }) && totalBytes == 0 {
             return "Calculating…"
         }
-        if totalBytes == 0 { return "0 KB" }
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useKB, .useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter.string(fromByteCount: totalBytes)
+        return ByteSizeFormatter.format(totalBytes)
     }
 
     var body: some View {
@@ -62,7 +58,7 @@ struct ProfileStorageView: View {
                     Text("Profile Storage")
                         .font(.title2.weight(.bold))
                         .accessibilityAddTraits(.isHeader)
-                    Text("\(formattedTotal) across \(store.profiles.count == 1 ? "1 profile" : "\(store.profiles.count) profiles")")
+                    Text("\(formattedTotal) across \(ProfileCopy.countLabel(for: store.profiles.count))")
                         .font(.callout.weight(.medium))
                         .foregroundStyle(WorkspaceStyle.muted)
                         .monospacedDigit()
@@ -88,9 +84,10 @@ struct ProfileStorageView: View {
                             let bytes = max(0, store.profileSizes[profile.id] ?? 0)
                             if bytes > 0 {
                                 let fraction = CGFloat(bytes) / CGFloat(totalBytes)
+                                let gapAllowance = CGFloat(max(0, store.profiles.count - 1) * 2)
                                 Rectangle()
                                     .fill(profile.badgeColor.gradient)
-                                    .frame(width: max(6, (proxy.size.width - CGFloat(max(0, store.profiles.count - 1) * 2)) * fraction))
+                                    .frame(width: max(6, (proxy.size.width - gapAllowance) * fraction))
                             }
                         }
                     }

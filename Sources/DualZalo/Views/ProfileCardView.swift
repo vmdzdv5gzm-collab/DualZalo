@@ -21,7 +21,20 @@ struct ProfileCardView: View {
                     .changeEffect(.jump(height: 5), value: running, isEnabled: running && !reduceMotion)
                     .changeEffect(.shine(duration: 0.75), value: running, isEnabled: running && !reduceMotion)
                 Spacer()
-                StatusPill(running: running, stopping: stopping)
+                HStack(spacing: 8) {
+                    StatusPill(running: running, stopping: stopping)
+                    Button {
+                        store.toggleSelection(for: profile)
+                    } label: {
+                        Image(systemName: profile.isSelected ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 19, weight: .medium))
+                            .foregroundStyle(profile.isSelected ? profile.badgeColor : WorkspaceStyle.muted.opacity(0.45))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(profile.isSelected ? "Included in batch open — click to deselect" : "Excluded from batch open — click to select")
+                    .accessibilityLabel(profile.isSelected ? "Deselect \(profile.name)" : "Select \(profile.name)")
+                }
             }
 
             HStack(spacing: 8) {
@@ -92,7 +105,9 @@ struct ProfileCardView: View {
                 }
 
                 Menu {
-                    cardMenuItems
+                    ProfileContextMenuItems(profile: profile, store: store, onEdit: onEdit) {
+                        showingDeleteConfirm = true
+                    }
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 14, weight: .bold))
@@ -109,7 +124,11 @@ struct ProfileCardView: View {
         }
         .padding(18)
         .glassCard(highlighted: highlighted || running, tint: profile.badgeColor)
-        .contextMenu { cardMenuItems }
+        .contextMenu {
+            ProfileContextMenuItems(profile: profile, store: store, onEdit: onEdit) {
+                showingDeleteConfirm = true
+            }
+        }
         .alert("Delete \(profile.name)?", isPresented: $showingDeleteConfirm) {
             Button("Remove profile, keep folder", role: .destructive) {
                 store.deleteProfile(profile, removeData: false)
@@ -120,31 +139,6 @@ struct ProfileCardView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The profile folder contains your local Zalo sign-in and chat data. You can keep the folder on this Mac or permanently delete it.")
-        }
-    }
-
-    @ViewBuilder
-    private var cardMenuItems: some View {
-        Button { onEdit(profile) } label: {
-            Label("Edit Profile…", systemImage: "pencil")
-        }
-        Button { store.openProfileFolder(for: profile) } label: {
-            Label("Show Profile Folder", systemImage: "folder")
-        }
-        Button { store.createDockApp(for: profile) } label: {
-            Label(hasDockApp ? "Rebuild Dock App" : "Create Dock App", systemImage: "app.badge")
-        }
-        .disabled(!store.isZaloInstalled)
-
-        Divider()
-
-        Button { store.clearCaches(for: profile) } label: {
-            Label("Clear Caches", systemImage: "trash.slash")
-        }
-        .disabled(running || stopping)
-
-        Button(role: .destructive) { showingDeleteConfirm = true } label: {
-            Label("Delete Profile…", systemImage: "trash")
         }
     }
 }

@@ -63,21 +63,14 @@ final class DockWrapperCreator: @unchecked Sendable {
             try fileManager.createDirectory(at: macOSURL, withIntermediateDirectories: true)
             try fileManager.createDirectory(at: resourcesURL, withIntermediateDirectories: true)
 
-            // 1. Write executable launcher script
             let launcherScriptURL = macOSURL.appendingPathComponent("launcher")
             let script = buildLauncherScript(profile: profile, directories: dirs)
             try script.write(to: launcherScriptURL, atomically: true, encoding: .utf8)
             try fileManager.setAttributes([.posixPermissions: NSNumber(value: Int16(0o755))], ofItemAtPath: launcherScriptURL.path)
 
-            // 2. Copy Zalo icon (icon.icns or fallback app.icns)
             let copiedIconName = copyZaloIcon(into: resourcesURL)
+            try "APPL????".write(to: contentsURL.appendingPathComponent("PkgInfo"), atomically: true, encoding: .ascii)
 
-            // 3. Write PkgInfo
-            let pkgInfoURL = contentsURL.appendingPathComponent("PkgInfo")
-            try "APPL????".write(to: pkgInfoURL, atomically: true, encoding: .ascii)
-
-            // 4. Write Info.plist with unique CFBundleIdentifier
-            let infoPlistURL = contentsURL.appendingPathComponent("Info.plist")
             var plist: [String: Any] = [
                 "CFBundleDevelopmentRegion": "en",
                 "CFBundleDisplayName": "Zalo - \(profile.name)",
@@ -99,61 +92,57 @@ final class DockWrapperCreator: @unchecked Sendable {
             }
 
             let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
-            try plistData.write(to: infoPlistURL, options: .atomic)
+            try plistData.write(to: contentsURL.appendingPathComponent("Info.plist"), options: .atomic)
         } catch let error as DockWrapperError {
             throw error
         } catch {
             throw DockWrapperError.bundleCreationFailed(error.localizedDescription)
         }
 
-        // 5. Ad-hoc sign bundle so macOS Gatekeeper allows launching from Dock or Spotlight
         try signBundle(at: appURL)
         return appURL
     }
 
     // MARK: - Private Helpers
 
+    /// Generates the launcher script directly from `ZaloProcessLauncher.launchConfiguration` and
+    /// `ProfileSandbox.isolatedLibrarySubpaths` so launch flags and env vars have a single source of truth.
     private func buildLauncherScript(profile: ZaloProfile, directories: ProfileDirectories) -> String {
-        let profileID = shellEscape(profile.id.uuidString)
-        let isolatedHome = shellEscape(directories.isolatedHome.path)
-        let isolatedUserData = shellEscape(directories.isolatedUserData.path)
-        let isolatedTmp = shellEscape(directories.isolatedTmp.path)
-        let zaloBinary = shellEscape(launcher.zaloExecutableURL.path)
+        let config = launcher.launchConfiguration(for: profile, directories: directories, baseEnvironment: [:])
+
+        let ensureDirs = ([
+            directories.isolatedUserData.path,
+            directories.isolatedTmp.path
+        ] + ProfileSandbox.isolatedLibrarySubpaths.map {
+            directories.isolatedHome.appendingPathComponent($0, isDirectory: true).path
+        })
+        .map(shellEscape)
+        .joined(separator: " \\\n         ")
+
+        let envExports = config.environment
+            .sorted(by: { $0.key < $1.key })
+            .map { "export \($0.key)=\(shellEscape($0.value))" }
+            .joined(separator: "\n")
+
+        let escapedArgs = config.arguments
+            .map(shellEscape)
+            .joined(separator: " \\\n  ")
 
         return """
         #!/bin/zsh
         set -euo pipefail
 
-        PROFILE_ID=\(profileID)
-        ISOLATED_HOME=\(isolatedHome)
-        ISOLATED_USER_DATA=\(isolatedUserData)
-        ISOLATED_TMP=\(isolatedTmp)
-        ZALO_BIN=\(zaloBinary)
+        mkdir -p \(ensureDirs)
 
-        mkdir -p "$ISOLATED_HOME/Library/Application Support" \\
-                 "$ISOLATED_HOME/Library/Caches" \\
-                 "$ISOLATED_HOME/Library/Preferences" \\
-                 "$ISOLATED_HOME/Library/Saved Application State" \\
-                 "$ISOLATED_HOME/Library/Keychains" \\
-                 "$ISOLATED_USER_DATA" \\
-                 "$ISOLATED_TMP"
+        \(envExports)
 
-        export HOME="$ISOLATED_HOME"
-        export CFFIXED_USER_HOME="$ISOLATED_HOME"
-        export TMPDIR="$ISOLATED_TMP"
-        export ZALO_PROFILE_ID="$PROFILE_ID"
-
-        exec "$ZALO_BIN" \\
-          --user-data-dir="$ISOLATED_USER_DATA" \\
-          --password-store=basic \\
-          --use-mock-keychain \\
-          --no-sandbox
+        exec \(shellEscape(config.executableURL.path)) \\
+          \(escapedArgs)
         """
     }
 
     private func copyZaloIcon(into resourcesURL: URL) -> String? {
-        let candidates = ["icon.icns", "app.icns", "AppIcon.icns"]
-        for candidate in candidates {
+        for candidate in ["icon.icns", "app.icns", "AppIcon.icns"] {
             let sourceIcon = zaloResourcesDirectory.appendingPathComponent(candidate)
             if fileManager.fileExists(atPath: sourceIcon.path) {
                 let destIcon = resourcesURL.appendingPathComponent("icon.icns")
@@ -167,31 +156,24 @@ final class DockWrapperCreator: @unchecked Sendable {
     }
 
     private func signBundle(at appURL: URL) throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
-        process.arguments = ["--force", "--deep", "--sign", "-", appURL.path]
-
-        let errorPipe = Pipe()
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = errorPipe
-
         do {
-            try process.run()
+            let result = try ProcessRunner.run(
+                executablePath: "/usr/bin/codesign",
+                arguments: ["--force", "--deep", "--sign", "-", appURL.path],
+                captureStderr: true
+            )
+            if !result.succeeded {
+                let errText = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+                throw DockWrapperError.codesignFailed(errText.isEmpty ? "Unknown codesign error" : errText)
+            }
+        } catch let error as DockWrapperError {
+            throw error
         } catch {
             throw DockWrapperError.codesignFailed(error.localizedDescription)
-        }
-
-        let errData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-
-        if process.terminationStatus != 0 {
-            let errText = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Unknown codesign error"
-            throw DockWrapperError.codesignFailed(errText)
         }
     }
 
     private func shellEscape(_ value: String) -> String {
-        let escaped = value.replacingOccurrences(of: "'", with: "'\"'\"'")
-        return "'\(escaped)'"
+        "'\(value.replacingOccurrences(of: "'", with: "'\"'\"'"))'"
     }
 }

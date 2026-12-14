@@ -12,20 +12,7 @@ struct MenuBarPopupView: View {
                 Text("DualZalo")
                     .font(.headline)
                 Spacer()
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(store.anyRunning ? WorkspaceStyle.live : WorkspaceStyle.muted)
-                        .frame(width: 6, height: 6)
-                    Text("\(store.runningCount) running")
-                        .font(.caption.weight(.semibold))
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                        .animation(.snappy, value: store.runningCount)
-                }
-                .foregroundStyle(store.anyRunning ? WorkspaceStyle.live : WorkspaceStyle.muted)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background((store.anyRunning ? WorkspaceStyle.live : WorkspaceStyle.muted).opacity(0.12), in: Capsule())
+                RunningCountBadge(count: store.runningCount, anyRunning: store.anyRunning)
             }
 
             if store.profiles.isEmpty {
@@ -34,11 +21,7 @@ struct MenuBarPopupView: View {
                     .foregroundStyle(WorkspaceStyle.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(WorkspaceStyle.line.opacity(0.6))
-                    }
+                    .insetSurfaceCard()
             } else {
                 ScrollView {
                     VStack(spacing: 0) {
@@ -51,43 +34,17 @@ struct MenuBarPopupView: View {
                     }
                 }
                 .frame(height: min(CGFloat(store.profiles.count) * 50, 250))
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(WorkspaceStyle.line.opacity(0.6))
-                }
+                .insetSurfaceCard()
             }
 
-            if store.shouldShowQuickLaunch || store.anyRunning {
-                HStack(spacing: 8) {
-                    if store.shouldShowQuickLaunch {
-                        Button { store.launchBoth() } label: {
-                            Label(store.quickLaunchTitle, systemImage: store.quickLaunchSymbol)
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(WorkspaceButtonStyle(foreground: WorkspaceStyle.accent, background: WorkspaceStyle.selection))
-                        .disabled(!store.canQuickLaunch)
-                        .help(store.quickLaunchHelp)
-                    }
-
-                    if store.anyRunning {
-                        Button {
-                            store.stopAll()
-                        } label: {
-                            Text("Stop All")
-                                .frame(maxWidth: store.shouldShowQuickLaunch ? nil : .infinity)
-                        }
-                        .buttonStyle(WorkspaceButtonStyle(foreground: .red, background: Color.red.opacity(0.12)))
-                        .disabled(!store.canStopAll)
-                    }
-                }
-            }
+            QuickLaunchControls(store: store, presentation: .menuBar)
 
             Divider()
 
             HStack {
                 Button {
-                    openDashboardWindow()
+                    NSApp.activate()
+                    openWindow(id: "dashboard")
                 } label: {
                     Label("Open Dashboard", systemImage: "macwindow")
                 }
@@ -102,11 +59,6 @@ struct MenuBarPopupView: View {
         .frame(width: 328)
         .foregroundStyle(WorkspaceStyle.ink)
         .tint(WorkspaceStyle.accent)
-    }
-
-    private func openDashboardWindow() {
-        NSApp.activate()
-        openWindow(id: "dashboard")
     }
 }
 
@@ -129,9 +81,10 @@ private struct MenuBarProfileRow: View {
                     .help(profile.name)
 
                 HStack(spacing: 5) {
-                    Circle()
-                        .fill(stopping ? Color.orange : running ? WorkspaceStyle.live : WorkspaceStyle.muted.opacity(0.6))
-                        .frame(width: 6, height: 6)
+                    StatusDot(
+                        color: stopping ? Color.orange : running ? WorkspaceStyle.live : WorkspaceStyle.muted.opacity(0.6),
+                        size: 6
+                    )
                     Text(stopping ? "Stopping…" : running ? "Running" : "Stopped")
                         .font(.caption)
                         .foregroundStyle(running && !stopping ? WorkspaceStyle.live : WorkspaceStyle.muted)

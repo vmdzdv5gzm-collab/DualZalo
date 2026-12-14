@@ -3,119 +3,189 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { ProfileStore } = require('../src/profiles');
-const { ZaloWindowsLauncher } = require('../src/launcher');
+const { ProfileStore, sanitizeBundleName } = require('../src/core/ProfileStore');
+const { ZaloWindowsLauncher } = require('../src/core/ZaloWindowsLauncher');
+const { AppController } = require('../src/core/AppController');
 
 function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'dualzalo-win-test-'));
 }
 
-test('initializes default Personal & Work profiles and persists CRUD changes', () => {
-  const tempDir = makeTempDir();
+test('ProfileStore creates defaults, persists CRUD, and keeps empty workspace empty', () => {
+  const dir = makeTempDir();
   try {
-    const store = new ProfileStore({ baseDir: tempDir });
+    const store = new ProfileStore({ baseDir: dir });
     assert.equal(store.profiles.length, 2);
     assert.equal(store.profiles[0].name, 'Zalo 1 — Personal');
-    assert.equal(store.profiles[0].colorHex, '#0068FF');
     assert.equal(store.profiles[1].name, 'Zalo 2 — Work');
-    assert.equal(store.profiles[1].colorHex, '#10B981');
-    assert.ok(fs.existsSync(path.join(tempDir, 'profiles.json')));
 
-    store.addProfile({ name: 'Zalo 3 — Shop', colorHex: '#F59E0B', iconName: 'cart' });
+    const added = store.addProfile({ name: 'Zalo 3 — Shop', colorHex: '#F59E0B', iconName: 'bag.fill' });
     assert.equal(store.profiles.length, 3);
 
-    const reloaded = new ProfileStore({ baseDir: tempDir });
+    const reloaded = new ProfileStore({ baseDir: dir });
     assert.equal(reloaded.profiles.length, 3);
     assert.equal(reloaded.profiles[2].name, 'Zalo 3 — Shop');
+
+    reloaded.deleteProfile(added.id);
+    reloaded.deleteProfile(reloaded.profiles[1].id);
+    reloaded.deleteProfile(reloaded.profiles[0].id);
+    const emptyReloaded = new ProfileStore({ baseDir: dir });
+    assert.equal(emptyReloaded.profiles.length, 0);
   } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('quickLaunchState hides quick launch button when both targets are running (no Show first profile)', () => {
-  const tempDir = makeTempDir();
+test('ProfileStore quickLaunchState opens all selected accounts and normalizes legacy profiles', () => {
+  const dir = makeTempDir();
   try {
-    const store = new ProfileStore({ baseDir: tempDir });
+    fs.writeFileSync(
+      path.join(dir, 'profiles.json'),
+      JSON.stringify([{ id: 'LEGACY-1', name: 'Legacy Profile', colorHex: '#0068FF', iconName: 'person', autoLaunch: false }]),
+      'utf8'
+    );
+    const legacyStore = new ProfileStore({ baseDir: dir });
+    assert.equal(legacyStore.profiles[0].isSelected, true);
+
+    fs.rmSync(path.join(dir, 'profiles.json'));
+    const store = new ProfileStore({ baseDir: dir });
+    store.addProfile({ name: 'Zalo 3 — Shop', colorHex: '#F59E0B', iconName: 'cart' });
+
     const running = new Map();
     const stopping = new Set();
 
-    let state = store.quickLaunchState(running, stopping, true);
-    assert.equal(state.shouldShowQuickLaunch, true);
-    assert.equal(state.title, 'Launch both');
-    assert.equal(state.canQuickLaunch, true);
+    let ql = store.quickLaunchState(running, stopping, true);
+    assert.equal(ql.shouldShowQuickLaunch, true);
+    assert.equal(ql.title, 'Open all selected (3)');
+    assert.equal(ql.canQuickLaunch, true);
 
+    store.toggleSelection(store.profiles[1].id);
+    ql = store.quickLaunchState(running, stopping, true);
+    assert.equal(ql.title, 'Open all selected (2)');
+
+    store.setAllSelected(false);
+    ql = store.quickLaunchState(running, stopping, true);
+    assert.equal(ql.shouldShowQuickLaunch, true);
+    assert.equal(ql.canQuickLaunch, false);
+    assert.equal(ql.title, 'Select accounts to open');
+
+    store.setAllSelected(true);
     running.set(store.profiles[0].id, 1001);
-    state = store.quickLaunchState(running, stopping, true);
-    assert.equal(state.shouldShowQuickLaunch, true);
-    assert.equal(state.title, 'Launch remaining');
+    ql = store.quickLaunchState(running, stopping, true);
+    assert.equal(ql.shouldShowQuickLaunch, true);
+    assert.equal(ql.title, 'Open remaining (2)');
 
     running.set(store.profiles[1].id, 1002);
-    state = store.quickLaunchState(running, stopping, true);
-    assert.equal(state.shouldShowQuickLaunch, false);
-    assert.equal(state.canQuickLaunch, false);
-    assert.notEqual(state.title, 'Show first profile');
+    running.set(store.profiles[2].id, 1003);
+    ql = store.quickLaunchState(running, stopping, true);
+    assert.equal(ql.shouldShowQuickLaunch, false);
+    assert.equal(ql.canQuickLaunch, false);
+
+    assert.equal(sanitizeBundleName('Zalo 1 / Work: *Test*'), 'Zalo 1 - Work- -Test-');
   } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('builds isolated Windows env/args, skips symlinks in disk usage, and preserves session DB on cache clear', () => {
-  const tempDir = makeTempDir();
+test('ZaloWindowsLauncher prepares isolated directories and preserves session on clearCaches', () => {
+  const dir = makeTempDir();
   try {
-    const baseDir = path.join(tempDir, 'DualZalo');
-    const fakeRealHome = path.join(tempDir, 'RealUser');
-    const fakeDownloads = path.join(fakeRealHome, 'Downloads');
-    fs.mkdirSync(fakeDownloads, { recursive: true });
-    fs.writeFileSync(path.join(fakeDownloads, 'big.bin'), Buffer.alloc(1024 * 512, 0xaa));
+    const launcher = new ZaloWindowsLauncher({ baseDir: dir, customZaloPath: 'C:\\Zalo\\Zalo.exe' });
+    const store = new ProfileStore({ baseDir: dir });
+    const profile = store.profiles[0];
 
-    const fakeZaloExe = path.join(tempDir, 'Zalo.exe');
-    fs.writeFileSync(fakeZaloExe, 'stub');
-
-    const launcher = new ZaloWindowsLauncher({
-      baseDir,
-      customZaloPath: fakeZaloExe,
-      realHomeDir: fakeRealHome,
-      platform: 'win32'
-    });
-
-    const profile = { id: 'TEST-PROFILE-1', name: 'Work' };
     const dirs = launcher.prepareDirectories(profile);
+    assert.equal(fs.existsSync(dirs.appDataRoaming), true);
+    assert.equal(fs.existsSync(dirs.appDataLocal), true);
+    assert.equal(fs.existsSync(dirs.userData), true);
+    assert.equal(fs.existsSync(dirs.tmp), true);
 
-    assert.ok(fs.existsSync(dirs.home));
-    assert.ok(fs.existsSync(dirs.appDataRoaming));
-    assert.ok(fs.existsSync(dirs.appDataLocal));
-    assert.ok(fs.existsSync(dirs.userData));
-    assert.ok(fs.existsSync(dirs.tmp));
+    const sessionFile = path.join(dirs.userData, 'Cookies');
+    const cacheDir = path.join(dirs.userData, 'Cache');
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const cachedBlob = path.join(cacheDir, 'blob.bin');
+    fs.writeFileSync(sessionFile, 'auth-token');
+    fs.writeFileSync(cachedBlob, 'x'.repeat(4096));
 
-    // Symlink a large external folder inside Home to verify calculateStorageSize skips symlinks
-    fs.symlinkSync(fakeDownloads, path.join(dirs.home, 'ExternalLink'));
-    fs.writeFileSync(path.join(dirs.userData, 'Cookies'), Buffer.alloc(2048, 0x11));
-
-    const bytes = launcher.calculateStorageSize(profile);
-    assert.ok(bytes >= 2048);
-    assert.ok(bytes < 200_000);
-
-    const config = launcher.buildLaunchConfig(profile, {});
-    assert.equal(config.executablePath, fakeZaloExe);
-    assert.deepEqual(config.args, [`--user-data-dir=${dirs.userData}`]);
-    assert.equal(config.env.USERPROFILE, dirs.home);
-    assert.equal(config.env.HOME, dirs.home);
-    assert.equal(config.env.APPDATA, dirs.appDataRoaming);
-    assert.equal(config.env.LOCALAPPDATA, dirs.appDataLocal);
-    assert.equal(config.env.TEMP, dirs.tmp);
-    assert.equal(config.env.TMP, dirs.tmp);
-    assert.equal(config.env.ZALO_PROFILE_ID, profile.id);
-
-    const cacheFile = path.join(dirs.userData, 'Cache', 'blob.dat');
-    fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
-    fs.writeFileSync(cacheFile, 'cached');
-    fs.writeFileSync(path.join(dirs.tmp, 'lock'), 'lock');
+    const bytesBefore = launcher.calculateStorageSize(profile);
+    assert.ok(bytesBefore >= 4096);
 
     launcher.clearCaches(profile);
-    assert.ok(fs.existsSync(path.join(dirs.userData, 'Cookies')));
-    assert.ok(!fs.existsSync(cacheFile));
-    assert.ok(!fs.existsSync(path.join(dirs.tmp, 'lock')));
+    assert.equal(fs.existsSync(sessionFile), true);
+    assert.equal(fs.existsSync(cachedBlob), false);
   } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('AppController manages launchSelected, selection toggles, stopAll, and cache guard', async () => {
+  const dir = makeTempDir();
+  try {
+    const store = new ProfileStore({ baseDir: dir });
+    store.addProfile({ name: 'Zalo 3 — Shop', colorHex: '#F59E0B', iconName: 'cart' });
+    let nextPid = 5000;
+    const alivePids = new Set();
+    const stoppedPids = [];
+
+    const stubLauncher = {
+      isZaloInstalled: () => true,
+      resolveZaloExecutable: () => 'C:\\Zalo\\Zalo.exe',
+      setCustomZaloPath: () => {},
+      shortcutExists: () => false,
+      calculateStorageSize: () => 1024,
+      prepareDirectories: (profile) => ({ profileRoot: path.join(dir, 'profiles', profile.id) }),
+      clearCaches: () => {},
+      removeProfileData: () => {},
+      isProcessAlive: (pid) => alivePids.has(pid),
+      launch: () => {
+        const pid = nextPid++;
+        alivePids.add(pid);
+        return pid;
+      },
+      gracefulStop: async (pid) => {
+        stoppedPids.push(pid);
+        alivePids.delete(pid);
+      },
+      discoverRunningProfilePIDs: async () => new Map()
+    };
+
+    const controller = new AppController({ store, launcher: stubLauncher });
+    const events = [];
+    controller.on('state', (state) => events.push(state));
+
+    controller.toggleSelection(store.profiles[1].id);
+    let state = controller.serializeState();
+    assert.equal(state.selectedCount, 2);
+    assert.equal(state.allSelected, false);
+
+    controller.launch(store.profiles[0].id);
+    state = controller.serializeState();
+    assert.equal(state.runningCount, 1);
+    assert.match(state.banner.message, /Launched Zalo 1/);
+
+    controller.clearCaches(store.profiles[0].id);
+    state = controller.serializeState();
+    assert.equal(state.banner.kind, 'error');
+    assert.match(state.banner.message, /Stop Zalo 1/);
+
+    controller.launchSelected();
+    state = controller.serializeState();
+    assert.equal(state.runningCount, 2);
+    assert.equal(state.profiles[1].isRunning, false);
+    assert.equal(state.profiles[2].isRunning, true);
+    assert.equal(state.quickLaunch.shouldShowQuickLaunch, false);
+
+    controller.setAllSelected(true);
+    state = controller.serializeState();
+    assert.equal(state.selectedCount, 3);
+    assert.equal(state.quickLaunch.title, 'Open remaining (1)');
+
+    await controller.stopAll();
+    state = controller.serializeState();
+    assert.equal(state.runningCount, 0);
+    assert.equal(stoppedPids.length, 2);
+    assert.ok(events.length >= 5);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

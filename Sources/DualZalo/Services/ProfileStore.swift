@@ -26,8 +26,7 @@ final class ProfileStore: ObservableObject {
 
     let launcher: ZaloProcessLauncher
     let dockWrapperCreator: DockWrapperCreator
-    private let profilesFileURL: URL
-    private let fileManager: FileManager
+    private let repository: ProfileRepository
     private var monitorTask: Task<Void, Never>?
 
     init(
@@ -38,8 +37,7 @@ final class ProfileStore: ObservableObject {
     ) {
         self.launcher = launcher
         self.dockWrapperCreator = dockWrapperCreator ?? DockWrapperCreator(launcher: launcher)
-        self.profilesFileURL = launcher.baseDirectory.appendingPathComponent("profiles.json")
-        self.fileManager = fileManager
+        self.repository = ProfileRepository(baseDirectory: launcher.baseDirectory, fileManager: fileManager)
         self.isZaloInstalled = launcher.isZaloInstalled()
 
         loadOrInitializeProfiles()
@@ -61,12 +59,7 @@ final class ProfileStore: ObservableObject {
 
     func loadOrInitializeProfiles() {
         do {
-            try fileManager.createDirectory(at: launcher.baseDirectory, withIntermediateDirectories: true)
-            if fileManager.fileExists(atPath: profilesFileURL.path) {
-                let data = try Data(contentsOf: profilesFileURL)
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
-                let decoded = try decoder.decode([ZaloProfile].self, from: data)
+            if let decoded = try repository.load() {
                 self.profiles = decoded
                 return
             }
@@ -80,12 +73,7 @@ final class ProfileStore: ObservableObject {
 
     func saveProfiles() {
         do {
-            try fileManager.createDirectory(at: launcher.baseDirectory, withIntermediateDirectories: true)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            encoder.dateEncodingStrategy = .iso8601
-            let data = try encoder.encode(profiles)
-            try data.write(to: profilesFileURL, options: .atomic)
+            try repository.save(profiles)
         } catch {
             statusBanner = StatusBanner(kind: .error, message: "Failed to save profiles: \(error.localizedDescription)")
         }
@@ -140,12 +128,69 @@ final class ProfileStore: ObservableObject {
         return launcher.isProcessAlive(pid)
     }
 
-    var anyRunning: Bool {
-        !runningPIDs.isEmpty
+    var anyRunning: Bool { !runningPIDs.isEmpty }
+    var runningCount: Int { runningPIDs.count }
+
+    var selectedProfiles: [ZaloProfile] { profiles.filter(\.isSelected) }
+    var selectedCount: Int { selectedProfiles.count }
+    var allSelected: Bool { !profiles.isEmpty && selectedCount == profiles.count }
+
+    func toggleSelection(for profile: ZaloProfile) {
+        guard let index = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
+        profiles[index].isSelected.toggle()
+        saveProfiles()
     }
 
-    var runningCount: Int {
-        runningPIDs.count
+    func setAllSelected(_ selected: Bool) {
+        var changed = false
+        for index in profiles.indices where profiles[index].isSelected != selected {
+            profiles[index].isSelected = selected
+            changed = true
+        }
+        if changed {
+            saveProfiles()
+        }
+    }
+
+    private var quickLaunchTargets: [ZaloProfile] { selectedProfiles }
+
+    private var unlaunchedQuickTargets: [ZaloProfile] {
+        quickLaunchTargets.filter { !isRunning($0) }
+    }
+
+    private var quickTargetsRunning: Bool {
+        !quickLaunchTargets.isEmpty && unlaunchedQuickTargets.isEmpty
+    }
+
+    var shouldShowQuickLaunch: Bool {
+        !profiles.isEmpty && !quickTargetsRunning
+    }
+
+    var quickLaunchTitle: String {
+        if quickLaunchTargets.isEmpty { return "Select accounts to open" }
+        if quickLaunchTargets.contains(where: isRunning) {
+            let remaining = unlaunchedQuickTargets.count
+            return remaining == 1 ? "Open remaining (1)" : "Open remaining (\(remaining))"
+        }
+        if quickLaunchTargets.count == 1 { return "Open selected (1)" }
+        return "Open all selected (\(quickLaunchTargets.count))"
+    }
+
+    var quickLaunchSymbol: String { "play.fill" }
+
+    var quickLaunchHelp: String {
+        if profiles.isEmpty { return "Create a profile to launch Zalo" }
+        if quickLaunchTargets.isEmpty { return "Select one or more profiles below to open them together" }
+        return "Open " + unlaunchedQuickTargets.map(\.name).joined(separator: ", ")
+    }
+
+    var canQuickLaunch: Bool {
+        isZaloInstalled && !quickLaunchTargets.isEmpty && !quickTargetsRunning &&
+            !quickLaunchTargets.contains { stoppingProfileIDs.contains($0.id) }
+    }
+
+    var canStopAll: Bool {
+        runningPIDs.keys.contains { !stoppingProfileIDs.contains($0) }
     }
 
     func launch(_ profile: ZaloProfile) {
@@ -157,93 +202,26 @@ final class ProfileStore: ObservableObject {
         }
 
         do {
-            let pid = try launcher.launch(profile: profile) { [weak self] exitedPID, _ in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    if self.runningPIDs[profile.id] == exitedPID {
-                        self.runningPIDs.removeValue(forKey: profile.id)
-                    }
-                    self.refreshDiskUsage(for: profile)
-                }
-            }
-
-            runningPIDs[profile.id] = pid
-            if let index = profiles.firstIndex(where: { $0.id == profile.id }) {
-                profiles[index].lastLaunched = Date()
-                saveProfiles()
-            }
-            refreshDiskUsage(for: profile)
+            let pid = try startProcess(for: profile)
             statusBanner = StatusBanner(kind: .success, message: "Launched \(profile.name) (PID \(String(pid))).")
         } catch {
             statusBanner = StatusBanner(kind: .error, message: error.localizedDescription)
         }
     }
 
-    private var quickLaunchTargets: ArraySlice<ZaloProfile> { profiles.prefix(2) }
-
-    private var quickTargetsRunning: Bool {
-        !quickLaunchTargets.isEmpty && quickLaunchTargets.allSatisfy(isRunning)
-    }
-
-    var shouldShowQuickLaunch: Bool {
-        !quickLaunchTargets.isEmpty && !quickTargetsRunning
-    }
-
-    var quickLaunchTitle: String {
-        if quickLaunchTargets.contains(where: isRunning) { return "Launch remaining" }
-        switch profiles.count {
-        case 1: return "Launch profile"
-        case 3...: return "Launch first two"
-        default: return "Launch both"
-        }
-    }
-
-    var quickLaunchSymbol: String { "play.fill" }
-
-    var quickLaunchHelp: String {
-        if quickLaunchTargets.isEmpty { return "Create a profile to launch Zalo" }
-        return "Launch " + quickLaunchTargets.filter { !isRunning($0) }.map(\.name).joined(separator: " and ")
-    }
-
-    var canQuickLaunch: Bool {
-        isZaloInstalled && shouldShowQuickLaunch &&
-            !quickLaunchTargets.contains { stoppingProfileIDs.contains($0.id) }
-    }
-
-    var canStopAll: Bool {
-        runningPIDs.keys.contains { !stoppingProfileIDs.contains($0) }
-    }
-
-    func launchBoth() {
+    func launchSelected() {
         isZaloInstalled = launcher.isZaloInstalled()
-        let targets = Array(quickLaunchTargets)
-        guard !targets.isEmpty else { return }
-
-        guard !targets.contains(where: { stoppingProfileIDs.contains($0.id) }) else { return }
-        guard !quickTargetsRunning else { return }
+        let targets = unlaunchedQuickTargets
+        guard !targets.isEmpty,
+              !quickLaunchTargets.contains(where: { stoppingProfileIDs.contains($0.id) }) else {
+            return
+        }
 
         var launchedNames: [String] = []
         for profile in targets {
-            if let existingPID = runningPIDs[profile.id], launcher.isProcessAlive(existingPID) {
-                continue
-            }
             do {
-                let pid = try launcher.launch(profile: profile) { [weak self] exitedPID, _ in
-                    Task { @MainActor [weak self] in
-                        guard let self else { return }
-                        if self.runningPIDs[profile.id] == exitedPID {
-                            self.runningPIDs.removeValue(forKey: profile.id)
-                        }
-                        self.refreshDiskUsage(for: profile)
-                    }
-                }
-                runningPIDs[profile.id] = pid
-                if let index = profiles.firstIndex(where: { $0.id == profile.id }) {
-                    profiles[index].lastLaunched = Date()
-                }
+                _ = try startProcess(for: profile)
                 launchedNames.append(profile.name)
-                saveProfiles()
-                refreshDiskUsage(for: profile)
             } catch {
                 statusBanner = StatusBanner(kind: .error, message: error.localizedDescription)
                 return
@@ -251,8 +229,12 @@ final class ProfileStore: ObservableObject {
         }
 
         if !launchedNames.isEmpty {
-            statusBanner = StatusBanner(kind: .success, message: "Launched \(launchedNames.joined(separator: " & ")).")
+            statusBanner = StatusBanner(kind: .success, message: "Launched \(launchedNames.joined(separator: ", ")).")
         }
+    }
+
+    func launchBoth() {
+        launchSelected()
     }
 
     func focus(_ profile: ZaloProfile) {
@@ -288,8 +270,7 @@ final class ProfileStore: ObservableObject {
     }
 
     func stopAll() {
-        let activeProfiles = profiles.filter { runningPIDs[$0.id] != nil }
-        for profile in activeProfiles {
+        for profile in profiles where runningPIDs[profile.id] != nil {
             stop(profile)
         }
     }
@@ -350,15 +331,30 @@ final class ProfileStore: ObservableObject {
     }
 
     func formattedSize(for profile: ZaloProfile) -> String {
-        guard let bytes = profileSizes[profile.id] else { return "Calculating…" }
-        if bytes == 0 { return "0 KB" }
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useKB, .useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter.string(fromByteCount: bytes)
+        ByteSizeFormatter.format(profileSizes[profile.id])
     }
 
-    // MARK: - Background Process Monitoring
+    // MARK: - Private Helpers
+
+    private func startProcess(for profile: ZaloProfile) throws -> pid_t {
+        let pid = try launcher.launch(profile: profile) { [weak self] exitedPID, _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.runningPIDs[profile.id] == exitedPID {
+                    self.runningPIDs.removeValue(forKey: profile.id)
+                }
+                self.refreshDiskUsage(for: profile)
+            }
+        }
+
+        runningPIDs[profile.id] = pid
+        if let index = profiles.firstIndex(where: { $0.id == profile.id }) {
+            profiles[index].lastLaunched = Date()
+            saveProfiles()
+        }
+        refreshDiskUsage(for: profile)
+        return pid
+    }
 
     private func startMonitoring() {
         monitorTask?.cancel()

@@ -93,8 +93,14 @@
           </div>
 
           <div class="section-header">
-            <h3>Your Profiles</h3>
-            <button id="btn-inline-new" class="pill-btn pill-soft">+ New Profile</button>
+            <div class="section-header-left">
+              <h3>Your Profiles</h3>
+              <span id="selection-summary" class="selection-summary"></span>
+            </div>
+            <div class="section-header-actions">
+              <button id="btn-toggle-select-all" class="pill-btn pill-subtle hidden">Deselect All</button>
+              <button id="btn-inline-new" class="pill-btn pill-soft">+ New Profile</button>
+            </div>
           </div>
 
           <div id="profiles-grid" class="profiles-grid"></div>
@@ -148,6 +154,8 @@
     </div>
   </div>
 
+  <script src="dom.js"></script>
+  <script src="views.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

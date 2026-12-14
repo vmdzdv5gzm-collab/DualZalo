@@ -32,7 +32,8 @@ function defaultProfiles() {
       colorHex: '#0068FF',
       iconName: 'person',
       autoLaunch: false,
-      lastLaunched: null
+      lastLaunched: null,
+      isSelected: true
     },
     {
       id: 'D0A10002-0000-4000-8000-000000000002',
@@ -40,7 +41,8 @@ function defaultProfiles() {
       colorHex: '#10B981',
       iconName: 'briefcase',
       autoLaunch: false,
-      lastLaunched: null
+      lastLaunched: null,
+      isSelected: true
     }
   ];
 }
@@ -57,6 +59,14 @@ function defaultBaseDir(env = process.env) {
     return path.join(env.APPDATA, 'DualZalo');
   }
   return path.join(os.homedir(), 'AppData', 'Roaming', 'DualZalo');
+}
+
+function writeJsonAtomic(filePath, data) {
+  const dir = path.dirname(filePath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, `.${path.basename(filePath)}.${process.pid}.tmp`);
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+  fs.renameSync(tmp, filePath);
 }
 
 class ProfileStore {
@@ -84,7 +94,10 @@ class ProfileStore {
       try {
         const parsed = JSON.parse(fs.readFileSync(this.profilesFile, 'utf8'));
         if (Array.isArray(parsed)) {
-          this.profiles = parsed;
+          this.profiles = parsed.map((p) => ({
+            ...p,
+            isSelected: p.isSelected !== false
+          }));
           return;
         }
       } catch {
@@ -97,17 +110,11 @@ class ProfileStore {
   }
 
   saveProfiles() {
-    fs.mkdirSync(this.baseDir, { recursive: true });
-    const tmp = path.join(this.baseDir, `.profiles.${process.pid}.tmp`);
-    fs.writeFileSync(tmp, JSON.stringify(this.profiles, null, 2), 'utf8');
-    fs.renameSync(tmp, this.profilesFile);
+    writeJsonAtomic(this.profilesFile, this.profiles);
   }
 
   saveSettings() {
-    fs.mkdirSync(this.baseDir, { recursive: true });
-    const tmp = path.join(this.baseDir, `.settings.${process.pid}.tmp`);
-    fs.writeFileSync(tmp, JSON.stringify(this.settings, null, 2), 'utf8');
-    fs.renameSync(tmp, this.settingsFile);
+    writeJsonAtomic(this.settingsFile, this.settings);
   }
 
   setCustomZaloPath(filePath) {
@@ -115,7 +122,7 @@ class ProfileStore {
     this.saveSettings();
   }
 
-  addProfile({ name, colorHex = '#0068FF', iconName = 'person', autoLaunch = false }) {
+  addProfile({ name, colorHex = '#0068FF', iconName = 'person', autoLaunch = false, isSelected = true }) {
     const trimmed = String(name || '').trim();
     if (!trimmed) return null;
 
@@ -125,11 +132,35 @@ class ProfileStore {
       colorHex,
       iconName,
       autoLaunch: Boolean(autoLaunch),
-      lastLaunched: null
+      lastLaunched: null,
+      isSelected: isSelected !== false
     };
     this.profiles.push(profile);
     this.saveProfiles();
     return profile;
+  }
+
+  toggleSelection(id) {
+    const profile = this.profiles.find((p) => p.id === id);
+    if (!profile) return null;
+    profile.isSelected = profile.isSelected === false;
+    this.saveProfiles();
+    return profile;
+  }
+
+  setAllSelected(selected) {
+    const flag = Boolean(selected);
+    let changed = false;
+    for (const profile of this.profiles) {
+      if ((profile.isSelected !== false) !== flag) {
+        profile.isSelected = flag;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.saveProfiles();
+    }
+    return this.profiles;
   }
 
   updateProfile(updated) {
@@ -149,27 +180,34 @@ class ProfileStore {
   }
 
   quickLaunchState(runningMap, stoppingSet, isZaloInstalled) {
-    const targets = this.profiles.slice(0, 2);
-    const allTargetsRunning = targets.length > 0 && targets.every((p) => runningMap.has(p.id));
-    const shouldShowQuickLaunch = targets.length > 0 && !allTargetsRunning;
+    const targets = this.profiles.filter((p) => p.isSelected !== false);
+    const unlaunched = targets.filter((p) => !runningMap.has(p.id));
+    const allTargetsRunning = targets.length > 0 && unlaunched.length === 0;
+    const shouldShowQuickLaunch = this.profiles.length > 0 && !allTargetsRunning;
 
-    let title = 'Launch both';
-    if (targets.some((p) => runningMap.has(p.id))) {
-      title = 'Launch remaining';
-    } else if (this.profiles.length === 1) {
-      title = 'Launch profile';
-    } else if (this.profiles.length >= 3) {
-      title = 'Launch first two';
+    let title = `Open all selected (${targets.length})`;
+    if (targets.length === 0) {
+      title = 'Select accounts to open';
+    } else if (targets.some((p) => runningMap.has(p.id))) {
+      title = unlaunched.length === 1 ? 'Open remaining (1)' : `Open remaining (${unlaunched.length})`;
+    } else if (targets.length === 1) {
+      title = 'Open selected (1)';
     }
 
     const anyStopping = targets.some((p) => stoppingSet.has(p.id));
-    const canQuickLaunch = Boolean(isZaloInstalled) && shouldShowQuickLaunch && !anyStopping;
-    const help = targets.length === 0
-      ? 'Create a profile to launch Zalo'
-      : 'Launch ' + targets.filter((p) => !runningMap.has(p.id)).map((p) => p.name).join(' and ');
+    const canQuickLaunch = Boolean(isZaloInstalled) && targets.length > 0 && !allTargetsRunning && !anyStopping;
+    let help;
+    if (this.profiles.length === 0) {
+      help = 'Create a profile to launch Zalo';
+    } else if (targets.length === 0) {
+      help = 'Select one or more profiles below to open them together';
+    } else {
+      help = 'Open ' + unlaunched.map((p) => p.name).join(', ');
+    }
 
     return {
       targets,
+      unlaunched,
       shouldShowQuickLaunch,
       title,
       canQuickLaunch,
